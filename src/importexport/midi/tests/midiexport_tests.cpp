@@ -26,6 +26,7 @@
 
 #include <gtest/gtest.h>
 
+#include <QFile>
 #include <QString>
 
 #include "global/io/ifilesystem.h"
@@ -36,6 +37,7 @@
 #include "engraving/compat/midi/compatmidirender.h"
 #include "engraving/compat/midi/compatmidirenderinternal.h"
 #include "engraving/dom/masterscore.h"
+#include "engraving/dom/part.h"
 #include "engraving/types/types.h"
 
 #include "engraving/tests/utils/scorecomp.h"
@@ -190,6 +192,38 @@ TEST_F(MidiExportTests, midi02) {
 /// write/read midi file with key sig
 TEST_F(MidiExportTests, midi03) {
     exportAndCompareWithRef("midi03");
+}
+
+TEST_F(MidiExportTests, customPartNameIsUsedAsTrackName)
+{
+    std::unique_ptr<MasterScore> score(ScoreRW::readScore(MIDI_EXPORT_DATA_DIR + u"/midi01.mscx"));
+    ASSERT_TRUE(score);
+
+    const String customPartName(u"Custom part name");
+    score->parts().front()->setLongName(customPartName);
+    score->doLayout();
+    score->rebuildMidiMapping();
+
+    const std::string midiFileName("customPartName.mid");
+    ASSERT_PRED2(saveMidi, score.get(), midiFileName);
+
+    QFile midiFileDevice(QString::fromStdString(midiFileName));
+    ASSERT_TRUE(midiFileDevice.open(QIODevice::ReadOnly));
+    MidiFile midiFile;
+    ASSERT_TRUE(midiFile.read(&midiFileDevice));
+    ASSERT_FALSE(midiFile.tracks().empty());
+
+    const auto& events = midiFile.tracks().front().events();
+    const MidiEvent* trackName = nullptr;
+    for (const auto& [tick, event] : events) {
+        if (tick == 0 && event.type() == ME_META && event.metaType() == META_TRACK_NAME) {
+            trackName = &event;
+            break;
+        }
+    }
+
+    ASSERT_NE(trackName, nullptr);
+    EXPECT_EQ(String::fromUtf8(reinterpret_cast<const char*>(trackName->edata())), customPartName);
 }
 
 //! FIXME: update ref
